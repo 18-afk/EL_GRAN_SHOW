@@ -454,8 +454,8 @@ function peerReset(){
    c.on('data',m=>{if(!m||typeof m!=='object')return;if(m.t==='state')onState(m.d);if(m.t==='fx'&&m.d)onFx(m.d.s)});
    c.on('close',()=>{if(c!==sconn)return;connected=false;perr='Se perdió la conexión, reintentando…';render();retryT=setTimeout(peerReset,3000)})});
   p.on('error',e=>{if(p!==peer)return;connected=false;
-   perr=e.type==='peer-unavailable'?'No encontré ese código. Revisa que el control esté abierto y vuelve a intentar.':'Problema de conexión, reintentando…';
-   render();if(e.type!=='peer-unavailable')retryT=setTimeout(peerReset,4000)});
+   perr=e.type==='peer-unavailable'?'No encontré la sala '+joinCode+'. Revisa el código y que el celular tenga la app abierta. Reintentando…':'Problema de conexión, reintentando…';
+   updConn();retryT=setTimeout(peerReset,e.type==='peer-unavailable'?5000:4000)});
  }
 }
 (async()=>{
@@ -474,7 +474,7 @@ function peerReset(){
  setInterval(()=>{
   if(role!=='screen'||!mode)return;
   const stale=Date.now()-lastRx;
-  if(mode==='peer'&&joinCode&&stale>9000){lastRx=Date.now();perr='Reconectando con el control…';connected=false;peerReset();render()}
+  if(mode==='peer'&&joinCode&&stale>9000){lastRx=Date.now();const was=connected;perr=was?'Reconectando con el control…':perr;connected=false;peerReset();was?render():updConn()}
   else if(mode==='room'&&stale>8000){lastRx=Date.now();room.emit('hello',{}).catch(()=>{})}
  },2000);
  document.addEventListener('visibilitychange',()=>{
@@ -700,7 +700,7 @@ function paint(){
  const key=S.view+S.B.phase+S.C.phase+(S.F?S.F.phase+S.F.round:'')+S.P.phase;
  if(key!==lastKey){lastKey=key;const s=document.querySelector('.stage,.sign');if(s)s.classList.add('enter')}
 }
-function render(){const y=scrollY;try{paint()}catch(e){app.innerHTML=`<p class="wait">Algo falló al dibujar. Toca para reintentar.</p><button class="btn y" data-act="home">Volver al menú</button>`}scrollTo(0,y);emitState()}
+function render(){const y=scrollY;const pi=$('pcode'),pv=pi?pi.value:null,pf=pi&&document.activeElement===pi;try{paint()}catch(e){app.innerHTML=`<p class="wait">Algo falló al dibujar. Toca para reintentar.</p><button class="btn y" data-act="home">Volver al menú</button>`}const ni=$('pcode');if(ni&&pv!==null){ni.value=pv;if(pf){ni.focus();try{ni.setSelectionRange(pv.length,pv.length)}catch(e){}}}scrollTo(0,y);emitState()}
 
 /* ================= EVENTOS ================= */
 document.addEventListener('submit',e=>{e.preventDefault()});
