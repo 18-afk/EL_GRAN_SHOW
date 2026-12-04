@@ -295,7 +295,8 @@ let S={
  P:{team:0,phase:'ready',ri:0,st:[],idx:0,dur:120},
  pun:{i:null,run:false},
  W:{labels:[],rot:0,prev:0,seq:0,ctx:''},
- clock:{left:0,sec:1,run:false}
+ clock:{left:0,sec:1,run:false},
+ music:true
 };
 const savedG=ls.get('granshow',null);
 if(savedG&&savedG.teams&&savedG.teams.length===2)S.G=savedG;
@@ -320,6 +321,20 @@ const SFX={
  win(){[523,659,784,1047].forEach((f,i)=>tone(f,.3,'triangle',.18,i*.12))}
 };
 function fx(name,extra){if(SFX[name])SFX[name]();if(name==='x')bigX();if(name==='win')confetti();if(role==='control')netSend('fx',{s:name})}
+let mus=null;
+function musicStart(){if(mus||!snd)return;const c=ac();if(!c||c.state!=='running')return;const step=60/124/2;let t=c.currentTime+.1,i=0;
+ const CHD=[[262,330,392],[220,262,330],[175,220,262],[196,247,294]],BS=[131,110,87,98],AR=[0,1,2,1,0,2,1,2];
+ mus=setInterval(()=>{const now=c.currentTime;if(t<now)t=now+.05;while(t<now+.35){const bar=Math.floor(i/8)%4,s=i%8,ch=CHD[bar],w=t-now;
+   if(s%2===0)tone(BS[bar]*(s===4?2:1),.2,'triangle',.2,w);
+   tone(ch[AR[s]]*2,.11,'square',.03,w);
+   if(s%2===1)tone(5200,.02,'square',.01,w);
+   if(s===0||s===3||s===6)tone(ch[2]*2,.22,'triangle',.045,w);
+   t+=step;i++}},100)}
+function musicStop(){clearInterval(mus);mus=null}
+function syncMusic(){(S.music&&S.view==='home'&&snd&&!S.clock.run)?musicStart():musicStop()}
+let wl=null;
+async function keepAwake(){try{if('wakeLock' in navigator&&!wl&&document.visibilityState==='visible'){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
+const audioOn=()=>!!(AC&&AC.state==='running');
 let tens=null;
 function tensionStart(){tensionStop();let beat=0;const loop=()=>{const fr=S.clock.sec?Math.max(0,Math.min(1,S.clock.left/S.clock.sec)):1;const bpm=100+(1-fr)*120;const b=beat++%4;
   tone(b%2?78:58,.25,'sine',.4);if(b%2)tone(fr<.3?1600:1150,.04,'square',.05);if(fr<.6)tone([294,311,294,330][b],.14,'triangle',.06);
@@ -377,7 +392,7 @@ function addPts(i,p,msg){if(!p)return;S.G.teams[i].score+=p;saveG();toast(msg||`
 
 /* ================= SINCRONÍA ================= */
 /* mode 'room': dentro de Claude. mode 'peer': fuera de Claude (GitHub), con código de sala vía PeerJS */
-let emitT=null,mode=null,peer=null,conns=[],sconn=null,perr='',retryT=null;
+let lastRx=Date.now(),emitT=null,mode=null,peer=null,conns=[],sconn=null,perr='',retryT=null;
 let pcode=ls.get('gs-code',''),joinCode=ls.get('gs-join',''),idTries=0;
 try{const q=new URLSearchParams(location.search).get('sala')||((location.hash.match(/^#sala-(\d{4})$/)||[])[1]);if(q&&/^\d{4}$/.test(q)){joinCode=q;ls.set('gs-join',q);role='screen';ls.set('gs-role','screen')}}catch(e){}
 addEventListener('pagehide',()=>{try{peer&&peer.destroy()}catch(e){}});
@@ -392,6 +407,7 @@ function netSend(t,data){
 function emitState(){if(role!=='control'||!mode)return;clearTimeout(emitT);emitT=setTimeout(()=>netSend('state',S),40)}
 function onFx(n){if(SFX[n])SFX[n]();if(n==='x')bigX();if(n==='win')confetti()}
 function onState(d){
+ lastRx=Date.now();
  if(!d||typeof d!=='object'||!d.G||!d.W||!d.clock)return;
  const prevRun=S.clock.run;S=d;
  if(S.clock.run&&!prevRun&&snd)tensionStart();
@@ -454,7 +470,22 @@ function peerReset(){
   room.onConnection(c=>{connected=c;updConn();if(c&&role==='screen')room.emit('hello',{}).catch(()=>{})},()=>{});
  }else if(await loadPeer()){mode='peer';peerReset()}
  else perr='Sin conexión a internet: cada dispositivo funciona por separado.';
- setInterval(()=>{if(role==='control')emitState()},3000);
+ setInterval(()=>{if(role==='control')emitState()},2500);
+ setInterval(()=>{
+  if(role!=='screen'||!mode)return;
+  const stale=Date.now()-lastRx;
+  if(mode==='peer'&&joinCode&&stale>9000){lastRx=Date.now();perr='Reconectando con el control…';connected=false;peerReset();render()}
+  else if(mode==='room'&&stale>8000){lastRx=Date.now();room.emit('hello',{}).catch(()=>{})}
+ },2000);
+ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;keepAwake();
+  if(mode==='peer'){
+   if(role==='screen'&&joinCode&&Date.now()-lastRx>4000){lastRx=Date.now();peerReset();render()}
+   if(role==='control'&&peer){if(peer.destroyed)peerReset();else if(peer.disconnected)try{peer.reconnect()}catch(e){}}
+  }
+  if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});
+  if(role==='control')emitState();
+ });
  render();
 })();
 
@@ -467,7 +498,7 @@ function homeHTML(){
  const pick=S.home.pick;
  return `<header class="sign"><div class="in"><h1>El Gran Show</h1><p>Cuatro juegos, dos equipos y un solo ganador.</p></div></header>
  ${board()}
- <div class="row"><button class="sm" data-act="edit" aria-pressed="${edit}">${edit?'Listo':'Ajustar puntos'}</button><button class="sm" data-act="names" aria-pressed="${namesOpen}">Nombres</button><button class="sm" data-act="reset">${resetAsk?'¿Seguro? Toca otra vez':'Reiniciar puntos'}</button><button class="sm" data-act="snd" aria-pressed="${snd}">${snd?'🔊 Sonido aquí':'🔇 Sin sonido aquí'}</button></div>
+ <div class="row"><button class="sm" data-act="edit" aria-pressed="${edit}">${edit?'Listo':'Ajustar puntos'}</button><button class="sm" data-act="names" aria-pressed="${namesOpen}">Nombres</button><button class="sm" data-act="reset">${resetAsk?'¿Seguro? Toca otra vez':'Reiniciar puntos'}</button><button class="sm" data-act="snd" aria-pressed="${snd}">${snd?'🔊 Sonido aquí':'🔇 Sin sonido aquí'}</button><button class="sm" data-act="music" aria-pressed="${!!S.music}">${S.music?'🎵 Música del menú: sí':'🎵 Música del menú: no'}</button></div>
  ${namesOpen?`<div class="names">${S.G.teams.map((t,i)=>`<input data-name="${i}" maxlength="22" value="${esc(t.name)}" aria-label="Nombre del equipo ${i+1}">`).join('')}</div>`:''}
  <div class="conn"><p id="connst">${connText()}</p><button class="sm" data-act="role" data-v="screen">Usar este dispositivo como pantalla</button>${mode==='peer'?`<button class="sm" data-act="copylink">Copiar link de pantalla</button><button class="sm" data-act="newcode">Cambiar código</button>`:''}</div>
  <h2 class="sec">Elige el juego</h2>
@@ -617,7 +648,8 @@ function pEnd(){timerStop();S.P.phase='done';addPts(S.P.team,pOk());if(pOk()>=15
 /* ================= VISTA DE PANTALLA (iPad) ================= */
 function screenHTML(){
  const v=S.view;let body='';const g=GAMES.find(x=>x.id===v);
- const head=`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='peer'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='peer'?`<p class="note" id="connst">${connText()}</p>`:'');
+ const unlock=snd&&!audioOn()?`<button class="btn big y" data-act="unlock" style="margin-bottom:10px">🔊 Toca aquí para activar el sonido de la pantalla</button>`:'';
+ const head=unlock+`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='peer'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='peer'?`<p class="note" id="connst">${connText()}</p>`:'');
  if(v==='home'){
   const pick=S.home.pick;
   body=`<header class="sign"><div class="in"><h1>El Gran Show</h1><p>Cuatro juegos, dos equipos y un solo ganador.</p></div></header>${board()}
@@ -659,6 +691,7 @@ function screenHTML(){
 
 /* ================= RENDER ================= */
 function paint(){
+ syncMusic();
  document.body.classList.toggle('scr',role==='screen');
  if(role==='screen')app.innerHTML=screenHTML();
  else app.innerHTML=S.view==='home'?homeHTML():S.view==='basta'?bastaHTML():S.view==='char'?charHTML():S.view==='fam'?famHTML():roscoHTML();
@@ -673,10 +706,12 @@ function render(){const y=scrollY;try{paint()}catch(e){app.innerHTML=`<p class="
 document.addEventListener('submit',e=>{e.preventDefault()});
 document.addEventListener('input',e=>{const i=e.target.dataset&&e.target.dataset.name;if(i!==undefined){S.G.teams[+i].name=e.target.value.slice(0,22)||('Equipo '+(+i+1));saveG();emitState()}});
 document.addEventListener('click',e=>{
+ keepAwake();const wasOn=audioOn();ac();if(!wasOn)setTimeout(()=>{if(audioOn()){syncMusic();if(role==='screen')render()}},150);
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
  const a=b.dataset.act,d=b.dataset;ac();
  if(a==='role'){role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='peer')peerReset();render();scrollTo(0,0);return}
- if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd)tensionStop();render();return}
+ if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd){tensionStop();musicStop()}render();return}
+ if(a==='unlock'){render();return}
  if(a==='copylink'){try{navigator.clipboard.writeText(screenLink()).then(()=>toast('Link copiado'),()=>toast(screenLink()))}catch(e){toast(screenLink())}return}
  if(a==='newcode'){pcode=newCode();ls.set('gs-code',pcode);peerReset();updConn();toast('Nuevo código: '+pcode);return}
  if(a==='pjoin'){const i=$('pcode');joinCode=((i&&i.value)||'').replace(/\D/g,'').slice(0,4);ls.set('gs-join',joinCode);perr='';peerReset();render();return}
@@ -687,6 +722,7 @@ document.addEventListener('click',e=>{
    if(S.view==='basta')S.B.phase='ready';if(S.view==='char')S.C.phase='pick';if(S.view==='fam'){fNew();fx('intro')}if(S.view==='rosco')pNew();
    render();scrollTo(0,0);break;
   case 'spingame':S.home.pick=null;spin('game',GAMES.map(g=>g.short),i=>{S.home.pick=i;fx('win');render()});break;
+  case 'music':S.music=!S.music;render();break;
   case 'edit':edit=!edit;render();break;
   case 'adj':{const i=+d.t;S.G.teams[i].score=Math.max(0,S.G.teams[i].score+(+d.d));saveG();render();break}
   case 'names':namesOpen=!namesOpen;render();break;
