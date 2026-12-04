@@ -392,17 +392,24 @@ function addPts(i,p,msg){if(!p)return;S.G.teams[i].score+=p;saveG();toast(msg||`
 
 /* ================= SINCRONÍA ================= */
 /* mode 'room': dentro de Claude. mode 'peer': fuera de Claude (GitHub), con código de sala vía PeerJS */
-let lastRx=Date.now(),emitT=null,mode=null,peer=null,conns=[],sconn=null,perr='',retryT=null;
-let pcode=ls.get('gs-code',''),joinCode=ls.get('gs-join',''),idTries=0;
+let lastRx=Date.now(),emitT=null,mode=null,perr='',retryT=null;
+let pcode=ls.get('gs-code',''),joinCode=ls.get('gs-join','');
 try{const q=new URLSearchParams(location.search).get('sala')||((location.hash.match(/^#sala-(\d{4})$/)||[])[1]);if(q&&/^\d{4}$/.test(q)){joinCode=q;ls.set('gs-join',q);role='screen';ls.set('gs-role','screen')}}catch(e){}
-addEventListener('pagehide',()=>{try{peer&&peer.destroy()}catch(e){}});
 const screenLink=()=>location.origin+location.pathname+'?sala='+pcode;
-const PFX='granshow-v1-';
+const newCode=()=>String(1000+Math.random()*9000|0);
+/* Fuera de Claude: mensajería MQTT por WebSocket en dos servidores públicos a la vez (si uno falla, sigue el otro) */
+const BROKERS=window.__mqUrls||['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+let mqs=[],screens={},fxN=0,lastFxId='',lastN=0;
+const myId='d'+Math.random().toString(36).slice(2,9);
+const curCode=()=>role==='control'?pcode:joinCode;
+const brokerOk=()=>mqs.some(c=>c.connected);
+function pub(sub,msg,retain){const t='granshow/v2/'+curCode()+'/'+sub;mqs.forEach(c=>{if(c.connected)try{c.publish(t,msg,{qos:0,retain:!!retain})}catch(e){}})}
 function netSend(t,data){
  if(mode==='room'&&room){room.emit(t,data).catch(()=>{});return}
- if(mode!=='peer')return;
- if(role==='control')conns.forEach(c=>{try{if(c.open)c.send({t,d:data})}catch(e){}});
- else if(sconn&&sconn.open)try{sconn.send({t,d:data})}catch(e){}
+ if(mode!=='mq')return;
+ if(t==='state')pub('s',JSON.stringify({n:Date.now(),s:data}),true);
+ else if(t==='fx')pub('fx',JSON.stringify({id:myId+(++fxN),s:data.s}));
+ else if(t==='hello')pub('hello',myId);
 }
 function emitState(){if(role!=='control'||!mode)return;clearTimeout(emitT);emitT=setTimeout(()=>netSend('state',S),40)}
 function onFx(n){if(n==='tick')return;if(SFX[n])SFX[n]();if(n==='x')bigX();if(n==='win')confetti()}
@@ -429,46 +436,39 @@ function onState(d){
  render();
 }
 function updConn(){const e=$('connst');if(e)e.innerHTML=connText()}
+const liveScreens=()=>Object.values(screens).filter(t=>Date.now()-t<10000).length;
 function connText(){
  const dot=on=>`<span class="dot${on?' on':''}"></span>`;
  if(mode==='room')return dot(connected)+(connected?(peersN>1?`Conectado: ${peersN} dispositivos abiertos`:'Conectado. Abre esta misma página en el otro dispositivo'):'Conectando…');
- if(mode==='peer'){
-  if(role==='control')return dot(connected)+(connected?`Código de sala: <b style="color:var(--y);font-size:20px">${esc(pcode)}</b> · ${peersN-1===1?'1 pantalla conectada':(peersN-1)+' pantallas conectadas'}<br><small>En el iPad abre este link y se conecta solo: <b>${esc(screenLink())}</b></small>`:esc(perr||'Preparando la sala…'));
-  return dot(connected)+(connected?`Conectado a la sala ${esc(joinCode)}`:esc(perr||(joinCode?'Conectando…':'Escribe el código que aparece en el control')));
+ if(mode==='mq'){
+  if(role==='control'){const n=liveScreens();return dot(connected)+(connected?`Código de sala: <b style="color:var(--y);font-size:20px">${esc(pcode)}</b> · ${n===1?'1 pantalla conectada':n+' pantallas conectadas'}<br><small>En el iPad abre este link y se conecta solo: <b>${esc(screenLink())}</b></small>`:esc(perr||'Conectando…'))}
+  return dot(connected)+(connected?`Conectado a la sala ${esc(joinCode)}`:esc(perr||(joinCode?(brokerOk()?'Buscando al control de la sala '+joinCode+'…':'Conectando…'):'Escribe el código que aparece en el control')));
  }
  return dot(false)+esc(perr||'Preparando conexión…');
 }
-function loadPeer(){return new Promise(r=>{if(window.Peer)return r(true);const s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';s.onload=()=>r(!!window.Peer);s.onerror=()=>r(false);document.head.appendChild(s)})}
-const popt=()=>window.__peerOpts||{};
-const newCode=()=>String(1000+Math.random()*9000|0);
-function peerReset(){
- clearTimeout(retryT);try{peer&&peer.destroy()}catch(e){}
- peer=null;conns=[];sconn=null;connected=false;peersN=1;
- if(!window.Peer)return;
- if(role==='control'){
-  if(!pcode){pcode=newCode();ls.set('gs-code',pcode)}
-  const p=peer=new Peer(PFX+pcode,popt());
-  p.on('open',()=>{if(p!==peer)return;connected=true;perr='';idTries=0;updConn()});
-  p.on('connection',c=>{conns.push(c);
-   c.on('open',()=>{peersN=conns.filter(x=>x.open).length+1;updConn();emitState()});
-   c.on('data',m=>{if(m&&m.t==='hello')emitState()});
-   c.on('close',()=>{conns=conns.filter(x=>x!==c);peersN=conns.length+1;updConn()})});
-  p.on('disconnected',()=>{if(p!==peer)return;connected=false;updConn();try{p.reconnect()}catch(e){}});
-  p.on('error',e=>{if(p!==peer)return;
-   if(e.type==='unavailable-id'){idTries++;connected=false;perr='Recuperando la sala '+pcode+'…';updConn();retryT=setTimeout(peerReset,Math.min(2000*idTries,10000))}
-   else if(e.type!=='peer-unavailable'){connected=false;perr='Problema de conexión, reintentando…';updConn();retryT=setTimeout(peerReset,4000)}});
- }else{
-  if(!joinCode){updConn();return}
-  const p=peer=new Peer(popt());
-  p.on('open',()=>{if(p!==peer)return;const c=sconn=p.connect(PFX+joinCode,{reliable:true,serialization:'json'});
-   c.on('open',()=>{connected=true;perr='';try{c.send({t:'hello'})}catch(e){}render()});
-   c.on('data',m=>{if(!m||typeof m!=='object')return;if(m.t==='state')onState(m.d);if(m.t==='fx'&&m.d)onFx(m.d.s)});
-   c.on('close',()=>{if(c!==sconn)return;connected=false;perr='Se perdió la conexión, reintentando…';render();retryT=setTimeout(peerReset,3000)})});
-  p.on('error',e=>{if(p!==peer)return;connected=false;
-   perr=e.type==='peer-unavailable'?'No encontré la sala '+joinCode+'. Revisa el código y que el celular tenga la app abierta. Reintentando…':'Problema de conexión, reintentando…';
-   updConn();retryT=setTimeout(peerReset,e.type==='peer-unavailable'?5000:4000)});
- }
+function loadMqtt(){return new Promise(r=>{if(window.mqtt)return r(true);const s=document.createElement('script');s.src=window.__mqLib||'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';s.onload=()=>r(!!window.mqtt);s.onerror=()=>r(false);document.head.appendChild(s)})}
+function netReset(){
+ clearTimeout(retryT);mqs.forEach(c=>{try{c.end(true)}catch(e){}});mqs=[];connected=false;screens={};lastN=0;
+ if(mode!=='mq'||!window.mqtt)return;
+ if(role==='control'&&!pcode){pcode=newCode();ls.set('gs-code',pcode)}
+ const code=curCode();if(!code){updConn();return}
+ const T='granshow/v2/'+code+'/';
+ const list=BROKERS.map(url=>{let c;try{c=mqtt.connect(url,{clientId:myId+Math.random().toString(36).slice(2,6),keepalive:15,reconnectPeriod:2500,connectTimeout:10000,clean:true})}catch(e){return null}
+  c.on('connect',()=>{if(!mqs.includes(c))return;perr='';
+   if(role==='control'){c.subscribe(T+'hello');connected=true;emitState()}
+   else{c.subscribe([T+'s',T+'fx']);try{c.publish(T+'hello',myId)}catch(e){}}
+   updConn()});
+  c.on('message',(topic,buf)=>{if(!mqs.includes(c))return;const txt=String(buf);
+   if(role==='control'){if(topic===T+'hello'){screens[txt.slice(0,24)]=Date.now();emitState();updConn()}return}
+   if(topic===T+'s'){let m;try{m=JSON.parse(txt)}catch(e){return}if(!m||typeof m!=='object'||num(m.n)<lastN)return;lastN=num(m.n);
+    if(!connected){connected=true;perr='';lastStateKey=''}onState(m.s)}
+   else if(topic===T+'fx'){let f;try{f=JSON.parse(txt)}catch(e){return}if(f&&f.id!==lastFxId){lastFxId=f.id;onFx(f.s)}}});
+  c.on('offline',()=>{if(!mqs.includes(c))return;if(!brokerOk()){if(role==='control')connected=false;perr='Sin internet, reintentando…';updConn()}});
+  c.on('error',()=>{});
+  return c}).filter(Boolean);
+ mqs=list;
 }
+addEventListener('pagehide',()=>{mqs.forEach(c=>{try{c.end(true)}catch(e){}})});
 (async()=>{
  let r=null;
  if(window.claude&&typeof window.claude.use==='function'){try{r=await window.claude.use('room')}catch(e){r=null}}
@@ -479,22 +479,20 @@ function peerReset(){
   room.on('hello',m=>{if(role==='control'&&!m.sameTab)emitState()},()=>{});
   room.onPeers(ch=>{peersN=ch.peers.length;if(role==='control'&&ch.joined.length)emitState();updConn()},()=>{});
   room.onConnection(c=>{connected=c;updConn();if(c&&role==='screen')room.emit('hello',{}).catch(()=>{})},()=>{});
- }else if(await loadPeer()){mode='peer';peerReset()}
+ }else if(await loadMqtt()){mode='mq';netReset()}
  else perr='Sin conexión a internet: cada dispositivo funciona por separado.';
  setInterval(()=>{if(role==='control')emitState()},2500);
+ setInterval(()=>{if(role==='control'&&mode==='mq')updConn()},4000);
  setInterval(()=>{if(role!=='screen'||!scrClock)return;const l=Math.max(0,Math.ceil((scrClock.end-Date.now())/1000));if(l!==shownLeft){shownLeft=l;S.clock.left=l;if(l<=5&&l>0)SFX.tick();clockDom(l)}},120);
  setInterval(()=>{
   if(role!=='screen'||!mode)return;
-  const stale=Date.now()-lastRx;
-  if(mode==='peer'&&joinCode&&stale>9000){lastRx=Date.now();const was=connected;perr=was?'Reconectando con el control…':perr;connected=false;peerReset();was?render():updConn()}
-  else if(mode==='room'&&stale>8000){lastRx=Date.now();room.emit('hello',{}).catch(()=>{})}
- },2000);
+  if(mode==='mq'&&joinCode){netSend('hello');
+   if(connected&&Date.now()-lastRx>9000){connected=false;perr='Esperando al control… revisa que la app siga abierta en el celular';render()}else if(!connected)updConn()}
+  else if(mode==='room'&&Date.now()-lastRx>8000){lastRx=Date.now();room.emit('hello',{}).catch(()=>{})}
+ },3000);
  document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;keepAwake();
-  if(mode==='peer'){
-   if(role==='screen'&&joinCode&&Date.now()-lastRx>4000){lastRx=Date.now();peerReset();render()}
-   if(role==='control'&&peer){if(peer.destroyed)peerReset();else if(peer.disconnected)try{peer.reconnect()}catch(e){}}
-  }
+  if(mode==='mq'){mqs.forEach(c=>{if(!c.connected)try{c.reconnect()}catch(e){}});if(role==='screen')netSend('hello')}
   if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});
   if(role==='control')emitState();
  });
@@ -512,7 +510,7 @@ function homeHTML(){
  ${board()}
  <div class="row"><button class="sm" data-act="edit" aria-pressed="${edit}">${edit?'Listo':'Ajustar puntos'}</button><button class="sm" data-act="names" aria-pressed="${namesOpen}">Nombres</button><button class="sm" data-act="reset">${resetAsk?'¿Seguro? Toca otra vez':'Reiniciar puntos'}</button><button class="sm" data-act="snd" aria-pressed="${snd}">${snd?'🔊 Sonido aquí':'🔇 Sin sonido aquí'}</button><button class="sm" data-act="music" aria-pressed="${!!S.music}">${S.music?'🎵 Música del menú: sí':'🎵 Música del menú: no'}</button></div>
  ${namesOpen?`<div class="names">${S.G.teams.map((t,i)=>`<input data-name="${i}" maxlength="22" value="${esc(t.name)}" aria-label="Nombre del equipo ${i+1}">`).join('')}</div>`:''}
- <div class="conn"><p id="connst">${connText()}</p><button class="sm" data-act="role" data-v="screen">Usar este dispositivo como pantalla</button>${mode==='peer'?`<button class="sm" data-act="copylink">Copiar link de pantalla</button><button class="sm" data-act="newcode">Cambiar código</button>`:''}</div>
+ <div class="conn"><p id="connst">${connText()}</p><button class="sm" data-act="role" data-v="screen">Usar este dispositivo como pantalla</button>${mode==='mq'?`<button class="sm" data-act="copylink">Copiar link de pantalla</button><button class="sm" data-act="newcode">Cambiar código</button>`:''}</div>
  <h2 class="sec">Elige el juego</h2>
  <div class="games">${GAMES.map(g=>`<button class="game g-${g.id}" data-act="go" data-g="${g.id}"><span class="gi">${g.icon}</span><strong>${g.name}</strong><small>${g.desc}</small></button>`).join('')}</div>
  <section class="stage" style="margin-top:16px">
@@ -668,7 +666,7 @@ function pEnd(){timerStop();S.P.phase='done';addPts(S.P.team,pOk());if(pOk()>=15
 function screenHTML(){
  const v=S.view;let body='';const g=GAMES.find(x=>x.id===v);
  const unlock=snd&&!audioOn()?`<button class="btn big y" data-act="unlock" style="margin-bottom:10px">🔊 Toca aquí para activar el sonido de la pantalla</button>`:'';
- const head=unlock+`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='peer'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='peer'?`<p class="note" id="connst">${connText()}</p>`:'');
+ const head=unlock+`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='mq'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='mq'?`<p class="note" id="connst">${connText()}</p>`:'');
  if(v==='home'){
   const pick=S.home.pick;
   body=`<header class="sign"><div class="in"><h1>El Gran Show</h1><p>Cuatro juegos, dos equipos y un solo ganador.</p></div></header>${board()}
@@ -730,12 +728,12 @@ document.addEventListener('click',e=>{
  keepAwake();const wasOn=audioOn();ac();if(!wasOn)setTimeout(()=>{if(audioOn()){syncMusic();if(role==='screen')render()}},150);
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
  const a=b.dataset.act,d=b.dataset;ac();
- if(a==='role'){lastStateKey='';role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='peer')peerReset();render();scrollTo(0,0);return}
+ if(a==='role'){lastStateKey='';role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='mq')netReset();render();scrollTo(0,0);return}
  if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd){tensionStop();musicStop()}render();return}
  if(a==='unlock'){render();return}
  if(a==='copylink'){try{navigator.clipboard.writeText(screenLink()).then(()=>toast('Link copiado'),()=>toast(screenLink()))}catch(e){toast(screenLink())}return}
- if(a==='newcode'){pcode=newCode();ls.set('gs-code',pcode);peerReset();updConn();toast('Nuevo código: '+pcode);return}
- if(a==='pjoin'){const i=$('pcode');joinCode=((i&&i.value)||'').replace(/\D/g,'').slice(0,4);ls.set('gs-join',joinCode);perr='';peerReset();render();return}
+ if(a==='newcode'){pcode=newCode();ls.set('gs-code',pcode);netReset();updConn();toast('Nuevo código: '+pcode);return}
+ if(a==='pjoin'){const i=$('pcode');joinCode=((i&&i.value)||'').replace(/\D/g,'').slice(0,4);ls.set('gs-join',joinCode);perr='';netReset();render();return}
  if(role==='screen'||spinning)return;
  switch(a){
   case 'home':timerStop();S.view='home';render();scrollTo(0,0);break;
