@@ -119,8 +119,11 @@ h1,h2,strong,.letter,.ring b,.team b,.tile b{font-weight:900;letter-spacing:-.01
 .hu .word{font-size:clamp(40px,11vw,110px);font-weight:900;line-height:1.02;text-wrap:balance;max-width:16ch;pointer-events:none}
 .hu .hbar{position:absolute;top:12px;left:16px;right:16px;display:flex;justify-content:space-between;font-weight:900;font-size:28px;pointer-events:none;z-index:2}
 .hu .hbar .tl{color:var(--y)}
-.hu .half{position:absolute;top:0;bottom:0;width:50%;border:0;background:transparent;display:flex;align-items:flex-end;justify-content:center;padding-bottom:22px;font-weight:900;font-size:20px}
-.hu .hl{left:0;color:#ffb3b3}.hu .hr{right:0;color:#a7f3c6}
+.hu .half{position:absolute;bottom:14px;width:calc(50% - 21px);height:30vh;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:900;font-size:clamp(24px,5vw,40px);color:#fff;z-index:3}
+.hu .half small{font-size:14px;font-weight:700;opacity:.85}
+.hu .half:active{transform:scale(.96)}
+.hu .hl{left:14px;background:rgba(255,75,75,.28);border:3px solid var(--bad)}.hu .hr{right:14px;background:rgba(34,197,94,.32);border:3px solid var(--ok)}
+.hu .word{margin-bottom:30vh}
 .hu.fok{background:#15803d}.hu.fno{background:#b91c1c}
 .wl{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
 .wl li{padding:6px 12px;border-radius:999px;font-weight:700}
@@ -204,6 +207,7 @@ body.scr .team span{font-size:clamp(18px,2.4vw,26px)}
 .cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;align-items:center}
 @media(max-width:800px){.cols{grid-template-columns:1fr}}
 .code{width:130px;min-height:48px;border-radius:12px;border:2px solid var(--y);background:rgba(0,0,0,.2);color:var(--ink);font:900 24px Rubik,sans-serif;text-align:center;letter-spacing:.15em}
+.cfg{display:grid;gap:8px;background:rgba(0,0,0,.18);border-radius:14px;padding:12px}.cfg small{color:var(--muted);font-weight:700}.cfg .seg{flex-wrap:wrap}.cfg .seg button{min-width:56px}
 </style>
 </head>
 <body>
@@ -287,10 +291,12 @@ let S={
  B:{team:0,phase:'ready',letter:'',cat:'',pts:0,dur:30,cats:[]},
  C:{team:0,phase:'pick',cat:'',dur:60,hits:[],pass:[],n:3},
  F:null,
+ fc:{mode:'equipo',ans:15,np:5},
  P:{team:0,phase:'ready',ri:0,st:[],idx:0,dur:120},
  pun:{i:null,run:false},
  W:{labels:[],rot:0,prev:0,seq:0,ctx:''},
- clock:{left:0,sec:1,run:false}
+ clock:{left:0,sec:1,run:false},
+ music:true
 };
 const savedG=ls.get('granshow',null);
 if(savedG&&savedG.teams&&savedG.teams.length===2)S.G=savedG;
@@ -306,7 +312,8 @@ const ac=()=>{try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
 function tone(f,d=.15,type='sine',v=.15,when=0){if(!snd)return;const c=ac();if(!c)return;const t=c.currentTime+when;const o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.setValueAtTime(f,t);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+d+.02)}
 const SFX={
  ok(){tone(880,.12,'triangle',.2);tone(1320,.25,'triangle',.2,.1)},
- bad(){tone(140,.6,'sawtooth',.18);tone(100,.6,'square',.1)},
+ bad(){tone(185,.28,'sawtooth',.3);tone(185,.28,'square',.14);tone(185,.45,'sawtooth',.3,.34);tone(185,.45,'square',.14,.34)},
+ intro(){[392,523,659,784,659,784,1047].forEach((f,i)=>tone(f,i===6?.5:.14,'triangle',.2,i*.13))},
  end(){tone(220,1,'square',.14);tone(165,1,'sawtooth',.12)},
  tick(){tone(1200,.05,'square',.06)},
  go(){tone(523,.1,'triangle',.18);tone(659,.1,'triangle',.18,.1);tone(784,.3,'triangle',.18,.2)},
@@ -314,6 +321,20 @@ const SFX={
  win(){[523,659,784,1047].forEach((f,i)=>tone(f,.3,'triangle',.18,i*.12))}
 };
 function fx(name,extra){if(SFX[name])SFX[name]();if(name==='x')bigX();if(name==='win')confetti();if(role==='control')netSend('fx',{s:name})}
+let mus=null;
+function musicStart(){if(mus||!snd)return;const c=ac();if(!c||c.state!=='running')return;const step=60/124/2;let t=c.currentTime+.1,i=0;
+ const CHD=[[262,330,392],[220,262,330],[175,220,262],[196,247,294]],BS=[131,110,87,98],AR=[0,1,2,1,0,2,1,2];
+ mus=setInterval(()=>{const now=c.currentTime;if(t<now)t=now+.05;while(t<now+.35){const bar=Math.floor(i/8)%4,s=i%8,ch=CHD[bar],w=t-now;
+   if(s%2===0)tone(BS[bar]*(s===4?2:1),.2,'triangle',.2,w);
+   tone(ch[AR[s]]*2,.11,'square',.03,w);
+   if(s%2===1)tone(5200,.02,'square',.01,w);
+   if(s===0||s===3||s===6)tone(ch[2]*2,.22,'triangle',.045,w);
+   t+=step;i++}},100)}
+function musicStop(){clearInterval(mus);mus=null}
+function syncMusic(){(S.music&&S.view==='home'&&snd&&!S.clock.run)?musicStart():musicStop()}
+let wl=null;
+async function keepAwake(){try{if('wakeLock' in navigator&&!wl&&document.visibilityState==='visible'){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
+const audioOn=()=>!!(AC&&AC.state==='running');
 let tens=null;
 function tensionStart(){tensionStop();let beat=0;const loop=()=>{const fr=S.clock.sec?Math.max(0,Math.min(1,S.clock.left/S.clock.sec)):1;const bpm=100+(1-fr)*120;const b=beat++%4;
   tone(b%2?78:58,.25,'sine',.4);if(b%2)tone(fr<.3?1600:1150,.04,'square',.05);if(fr<.6)tone([294,311,294,330][b],.14,'triangle',.06);
@@ -371,8 +392,11 @@ function addPts(i,p,msg){if(!p)return;S.G.teams[i].score+=p;saveG();toast(msg||`
 
 /* ================= SINCRONÍA ================= */
 /* mode 'room': dentro de Claude. mode 'peer': fuera de Claude (GitHub), con código de sala vía PeerJS */
-let emitT=null,mode=null,peer=null,conns=[],sconn=null,perr='',retryT=null;
-let pcode=ls.get('gs-code',''),joinCode=ls.get('gs-join','');
+let lastRx=Date.now(),emitT=null,mode=null,peer=null,conns=[],sconn=null,perr='',retryT=null;
+let pcode=ls.get('gs-code',''),joinCode=ls.get('gs-join',''),idTries=0;
+try{const q=new URLSearchParams(location.search).get('sala')||((location.hash.match(/^#sala-(\d{4})$/)||[])[1]);if(q&&/^\d{4}$/.test(q)){joinCode=q;ls.set('gs-join',q);role='screen';ls.set('gs-role','screen')}}catch(e){}
+addEventListener('pagehide',()=>{try{peer&&peer.destroy()}catch(e){}});
+const screenLink=()=>location.origin+location.pathname+'?sala='+pcode;
 const PFX='granshow-v1-';
 function netSend(t,data){
  if(mode==='room'&&room){room.emit(t,data).catch(()=>{});return}
@@ -383,6 +407,7 @@ function netSend(t,data){
 function emitState(){if(role!=='control'||!mode)return;clearTimeout(emitT);emitT=setTimeout(()=>netSend('state',S),40)}
 function onFx(n){if(SFX[n])SFX[n]();if(n==='x')bigX();if(n==='win')confetti()}
 function onState(d){
+ lastRx=Date.now();
  if(!d||typeof d!=='object'||!d.G||!d.W||!d.clock)return;
  const prevRun=S.clock.run;S=d;
  if(S.clock.run&&!prevRun&&snd)tensionStart();
@@ -397,7 +422,7 @@ function connText(){
  const dot=on=>`<span class="dot${on?' on':''}"></span>`;
  if(mode==='room')return dot(connected)+(connected?(peersN>1?`Conectado: ${peersN} dispositivos abiertos`:'Conectado. Abre esta misma página en el otro dispositivo'):'Conectando…');
  if(mode==='peer'){
-  if(role==='control')return dot(connected)+(connected?`Código de sala: <b style="color:var(--y);font-size:20px">${esc(pcode)}</b> · ${peersN-1===1?'1 pantalla conectada':(peersN-1)+' pantallas conectadas'}`:esc(perr||'Preparando la sala…'));
+  if(role==='control')return dot(connected)+(connected?`Código de sala: <b style="color:var(--y);font-size:20px">${esc(pcode)}</b> · ${peersN-1===1?'1 pantalla conectada':(peersN-1)+' pantallas conectadas'}<br><small>En el iPad abre este link y se conecta solo: <b>${esc(screenLink())}</b></small>`:esc(perr||'Preparando la sala…'));
   return dot(connected)+(connected?`Conectado a la sala ${esc(joinCode)}`:esc(perr||(joinCode?'Conectando…':'Escribe el código que aparece en el control')));
  }
  return dot(false)+esc(perr||'Preparando conexión…');
@@ -412,14 +437,14 @@ function peerReset(){
  if(role==='control'){
   if(!pcode){pcode=newCode();ls.set('gs-code',pcode)}
   const p=peer=new Peer(PFX+pcode,popt());
-  p.on('open',()=>{if(p!==peer)return;connected=true;perr='';updConn()});
+  p.on('open',()=>{if(p!==peer)return;connected=true;perr='';idTries=0;updConn()});
   p.on('connection',c=>{conns.push(c);
    c.on('open',()=>{peersN=conns.filter(x=>x.open).length+1;updConn();emitState()});
    c.on('data',m=>{if(m&&m.t==='hello')emitState()});
    c.on('close',()=>{conns=conns.filter(x=>x!==c);peersN=conns.length+1;updConn()})});
   p.on('disconnected',()=>{if(p!==peer)return;connected=false;updConn();try{p.reconnect()}catch(e){}});
   p.on('error',e=>{if(p!==peer)return;
-   if(e.type==='unavailable-id'){pcode=newCode();ls.set('gs-code',pcode);retryT=setTimeout(peerReset,300)}
+   if(e.type==='unavailable-id'){idTries++;connected=false;perr='Recuperando la sala '+pcode+'…';updConn();retryT=setTimeout(peerReset,Math.min(2000*idTries,10000))}
    else if(e.type!=='peer-unavailable'){connected=false;perr='Problema de conexión, reintentando…';updConn();retryT=setTimeout(peerReset,4000)}});
  }else{
   if(!joinCode){updConn();return}
@@ -445,7 +470,22 @@ function peerReset(){
   room.onConnection(c=>{connected=c;updConn();if(c&&role==='screen')room.emit('hello',{}).catch(()=>{})},()=>{});
  }else if(await loadPeer()){mode='peer';peerReset()}
  else perr='Sin conexión a internet: cada dispositivo funciona por separado.';
- setInterval(()=>{if(role==='control')emitState()},3000);
+ setInterval(()=>{if(role==='control')emitState()},2500);
+ setInterval(()=>{
+  if(role!=='screen'||!mode)return;
+  const stale=Date.now()-lastRx;
+  if(mode==='peer'&&joinCode&&stale>9000){lastRx=Date.now();perr='Reconectando con el control…';connected=false;peerReset();render()}
+  else if(mode==='room'&&stale>8000){lastRx=Date.now();room.emit('hello',{}).catch(()=>{})}
+ },2000);
+ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible')return;keepAwake();
+  if(mode==='peer'){
+   if(role==='screen'&&joinCode&&Date.now()-lastRx>4000){lastRx=Date.now();peerReset();render()}
+   if(role==='control'&&peer){if(peer.destroyed)peerReset();else if(peer.disconnected)try{peer.reconnect()}catch(e){}}
+  }
+  if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});
+  if(role==='control')emitState();
+ });
  render();
 })();
 
@@ -458,9 +498,9 @@ function homeHTML(){
  const pick=S.home.pick;
  return `<header class="sign"><div class="in"><h1>El Gran Show</h1><p>Cuatro juegos, dos equipos y un solo ganador.</p></div></header>
  ${board()}
- <div class="row"><button class="sm" data-act="edit" aria-pressed="${edit}">${edit?'Listo':'Ajustar puntos'}</button><button class="sm" data-act="names" aria-pressed="${namesOpen}">Nombres</button><button class="sm" data-act="reset">${resetAsk?'¿Seguro? Toca otra vez':'Reiniciar puntos'}</button><button class="sm" data-act="snd" aria-pressed="${snd}">${snd?'🔊 Sonido aquí':'🔇 Sin sonido aquí'}</button></div>
+ <div class="row"><button class="sm" data-act="edit" aria-pressed="${edit}">${edit?'Listo':'Ajustar puntos'}</button><button class="sm" data-act="names" aria-pressed="${namesOpen}">Nombres</button><button class="sm" data-act="reset">${resetAsk?'¿Seguro? Toca otra vez':'Reiniciar puntos'}</button><button class="sm" data-act="snd" aria-pressed="${snd}">${snd?'🔊 Sonido aquí':'🔇 Sin sonido aquí'}</button><button class="sm" data-act="music" aria-pressed="${!!S.music}">${S.music?'🎵 Música del menú: sí':'🎵 Música del menú: no'}</button></div>
  ${namesOpen?`<div class="names">${S.G.teams.map((t,i)=>`<input data-name="${i}" maxlength="22" value="${esc(t.name)}" aria-label="Nombre del equipo ${i+1}">`).join('')}</div>`:''}
- <div class="conn"><p id="connst">${connText()}</p><button class="sm" data-act="role" data-v="screen">Usar este dispositivo como pantalla</button></div>
+ <div class="conn"><p id="connst">${connText()}</p><button class="sm" data-act="role" data-v="screen">Usar este dispositivo como pantalla</button>${mode==='peer'?`<button class="sm" data-act="copylink">Copiar link de pantalla</button><button class="sm" data-act="newcode">Cambiar código</button>`:''}</div>
  <h2 class="sec">Elige el juego</h2>
  <div class="games">${GAMES.map(g=>`<button class="game g-${g.id}" data-act="go" data-g="${g.id}"><span class="gi">${g.icon}</span><strong>${g.name}</strong><small>${g.desc}</small></button>`).join('')}</div>
  <section class="stage" style="margin-top:16px">
@@ -513,7 +553,7 @@ function bEnd(){timerStop();S.B.phase='done';addPts(S.B.team,S.B.pts);render()}
 function charHTML(){
  const C=S.C;let body='';
  if(C.phase==='pick')body=`${turnHTML(C.team,'Turno de')}
-  <p class="hint">Uno se pone el celular en la frente sin ver la pantalla. Su equipo le grita pistas sin decir la palabra. Toca la mitad derecha si acierta y la izquierda para pasar.</p>
+  <p class="hint">Uno se pone el celular en la frente sin ver la pantalla. Su equipo le grita pistas sin decir la palabra. Abajo hay dos botones grandes: ✔ si adivinan y ✕ para pasar a la siguiente palabra.</p>
   <div class="seg" role="group" aria-label="Tiempo">${[45,60,90].map(v=>`<button data-act="cdur" data-v="${v}" aria-pressed="${C.dur===v}">${v} s</button>`).join('')}</div>
   <div class="cats">${Object.keys(CH).map(k=>`<button data-act="ccat" data-c="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
  if(C.phase==='done')body=`<div class="result"><small>${esc(C.cat)}</small><strong>${esc(S.G.teams[C.team].name)} suma ${C.hits.length}</strong></div>
@@ -521,7 +561,7 @@ function charHTML(){
   <button class="btn big y" data-act="cnext">Siguiente: ${esc(S.G.teams[1-C.team].name)}</button>`;
  let over='';
  if(C.phase==='count')over=`<div class="hu"><div><div class="big" id="cc">${C.n}</div><p>Pon el celular en tu frente, con la pantalla hacia tu equipo.</p></div></div>`;
- if(C.phase==='play')over=`<div class="hu" id="hu"><div class="hbar"><span class="tl" id="ct">${S.clock.left}</span><span id="ch">✔ ${C.hits.length}</span></div><div class="word" id="cw">${esc(cWord)}</div><button class="half hl" data-act="cpass" aria-label="Pasar">← Paso</button><button class="half hr" data-act="chit" aria-label="Correcto">¡Correcto! →</button></div>`;
+ if(C.phase==='play')over=`<div class="hu" id="hu"><div class="hbar"><span class="tl" id="ct">${S.clock.left}</span><span id="ch">✔ ${C.hits.length}</span></div><div class="word" id="cw">${esc(cWord)}</div><button class="half hl" data-act="cpass">✕ Paso<small>siguiente palabra</small></button><button class="half hr" data-act="chit">✔ ¡Correcto!<small>siguiente palabra</small></button></div>`;
  return top('Charadas')+board(C.team)+`<section class="stage">${body||turnHTML(C.team,'Jugando')}</section>`+over;
 }
 function cNextWord(){cWord=draw('ch-'+S.C.cat,CH[S.C.cat])}
@@ -530,7 +570,9 @@ function cStart(){
  const id=setInterval(()=>{C.n--;if(C.n>0){const e=$('cc');if(e)e.textContent=C.n;tone(440,.15,'triangle',.15);emitState()}else{clearInterval(id);fx('go');cNextWord();C.phase='play';render();timerStart(C.dur,l=>{const e=$('ct');if(e)e.textContent=l},cEnd)}},1000);
 }
 function cEnd(){timerStop();S.C.phase='done';addPts(S.C.team,S.C.hits.length);render()}
+let lastMark=0;
 function cMark(hit){
+ if(Date.now()-lastMark<600)return;lastMark=Date.now();
  const C=S.C;(hit?C.hits:C.pass).push(cWord);fx(hit?'ok':'pass');
  const h=$('hu');if(h){h.classList.add(hit?'fok':'fno');setTimeout(()=>h.classList.remove('fok','fno'),350)}
  cNextWord();const w=$('cw'),c=$('ch');if(w)w.textContent=cWord;if(c)c.textContent='✔ '+C.hits.length;emitState();
@@ -538,21 +580,31 @@ function cMark(hit){
 
 /* --- 100 Jóvenes --- */
 function fNew(){S.F={round:0};fRound()}
-function fRound(){const F=S.F;Object.assign(F,{qi:draw('fam',idxs(FAM.length)),strikes:0,control:null,pot:0,phase:'face',winner:null});F.rev=FAM[F.qi].a.map(()=>false);hostShow=false}
+function fAnsSec(){return S.F.phase==='steal'?S.fc.ans+10:S.fc.ans}
+function fTimer(){timerStop();const F=S.F;if(!S.fc.ans||(F.phase!=='play'&&F.phase!=='steal'))return;const sec=fAnsSec();timerStart(sec,l=>updRing(l,sec),fTimeout)}
+function fTimeout(){const F=S.F;if(F.phase==='play'){toast('¡Se acabó el tiempo!');fStrike()}else if(F.phase==='steal'){toast('¡Se acabó el tiempo del robo!');fx('bad');fx('x');fWin(F.control)}}
+function fNextPlayer(){const F=S.F;if(S.fc.mode==='jugador')F.pn=F.pn%S.fc.np+1}
+function fStrike(){const F=S.F;timerStop();F.strikes++;fx('bad');fx('x');if(F.strikes>=3)F.phase='steal';else fNextPlayer();render();fTimer()}
+function fRound(){const F=S.F;Object.assign(F,{qi:draw('fam',idxs(FAM.length)),strikes:0,control:null,pot:0,phase:'face',winner:null,pn:1});F.rev=FAM[F.qi].a.map(()=>false);hostShow=false}
 const mult=()=>S.F&&S.F.round===2?2:1;
 function famBoard(ctl){
  const F=S.F,Q=FAM[F.qi];if(!Q)return '';
  return `<p class="q">${esc(Q.q)}</p><div class="fb">${Q.a.map((x,i)=>F.rev[i]?`<div class="tile on"><span>${esc(x[0])}</span><b>${x[1]}</b></div>`:ctl?`<button class="tile" data-act="frev" data-i="${i}" aria-label="Revelar respuesta ${i+1}"><span class="num">${i+1}</span></button>`:`<div class="tile"><span class="num">${i+1}</span></div>`).join('')}</div>
   <div class="pot"><span>En juego</span><b>${num(F.pot)}</b>${mult()>1?'<span>×2</span>':''}</div>`;
 }
+const famRing=()=>S.fc.ans&&(S.F.phase==='play'||S.F.phase==='steal')?`<div style="display:grid;place-items:center">${ringHTML(S.clock.run?num(S.clock.left):fAnsSec(),fAnsSec())}</div>`:'';
+const famWho=()=>S.fc.mode==='jugador'&&S.F.phase==='play'?`Juega · contesta el jugador ${num(S.F.pn)}`:'Juega';
+function famCfg(){const c=S.fc;return `<div class="cfg"><small>Contestan</small><div class="seg">${[['equipo','Por equipo'],['jugador','Por jugador']].map(([v,l])=>`<button data-act="fmode" data-v="${v}" aria-pressed="${c.mode===v}">${l}</button>`).join('')}</div>
+ ${c.mode==='jugador'?`<small>Jugadores por equipo</small><div class="seg">${[3,4,5,6,7,8].map(v=>`<button data-act="fnp" data-v="${v}" aria-pressed="${c.np===v}">${v}</button>`).join('')}</div>`:''}
+ <small>Tiempo para contestar</small><div class="seg">${[10,15,20,0].map(v=>`<button data-act="fans" data-v="${v}" aria-pressed="${c.ans===v}">${v?v+' s':'Sin tiempo'}</button>`).join('')}</div></div>`}
 const strikesHTML=()=>`<div class="xs" aria-label="${S.F.strikes} tachas">${[0,1,2].map(i=>`<i class="${i<S.F.strikes?'on':''}">✕</i>`).join('')}</div>`;
 function famHTML(){
  const F=S.F,oth=F.control===null?null:1-F.control,Q=FAM[F.qi];let ctl='';
  if(F.phase==='face')ctl=`<p class="hint">Cara a cara: pasa uno de cada equipo y golpean la mesa. El más rápido contesta; si su respuesta está, toca la casilla. Luego decidan qué equipo juega.</p>
   <div class="two">${S.G.teams.map((t,i)=>`<button class="btn ${TC[i]}" data-act="fctl" data-t="${i}">Juega ${esc(t.name)}</button>`).join('')}</div>
-  <button class="btn ghost" data-act="fskip">Cambiar pregunta</button>`;
- if(F.phase==='play')ctl=`${turnHTML(F.control,'Juega')}${strikesHTML()}<p class="hint">Cada integrante da una respuesta. Si está, toca la casilla; si no, tacha. Con 3 tachas, el otro equipo puede robar.</p><button class="btn huge no" data-act="fx">✕ Tacha</button>`;
- if(F.phase==='steal')ctl=`${turnHTML(oth,'¡Puede robar!')}${strikesHTML()}<p class="hint">Se ponen de acuerdo y dan una sola respuesta. Si está en el tablero, toca su casilla y se llevan todo.</p><button class="btn no" data-act="fsteal0">Falló el robo</button>`;
+  <button class="btn ghost" data-act="fskip">Cambiar pregunta</button>${famCfg()}`;
+ if(F.phase==='play')ctl=`${turnHTML(F.control,famWho())}${famRing()}${strikesHTML()}<p class="hint">${S.fc.mode==='jugador'?'Contesta un jugador a la vez.':'Cada integrante da una respuesta.'} Si está, toca la casilla; si no, tacha. Con 3 tachas, el otro equipo puede robar.</p><button class="btn huge no" data-act="fx">✕ Tacha</button>`;
+ if(F.phase==='steal')ctl=`${turnHTML(oth,'¡Puede robar!')}${famRing()}${strikesHTML()}<p class="hint">Se ponen de acuerdo y dan una sola respuesta. Si está en el tablero, toca su casilla y se llevan todo.</p><button class="btn no" data-act="fsteal0">Falló el robo</button>`;
  if(F.phase==='end')ctl=`<div class="result"><small>Ronda ${F.round+1}${mult()>1?' · vale doble':''}</small><strong>${esc(S.G.teams[F.winner].name)} +${F.pot*mult()}</strong></div>
   ${F.rev.every(Boolean)?'':`<button class="btn ghost" data-act="fall">Revelar las que faltaron</button>`}
   ${F.round<2?`<button class="btn big y" data-act="fnext">Siguiente ronda${F.round===1?' (vale doble)':''}</button>`:`<button class="btn big y" data-act="fagain">Jugar otras 3 rondas</button><button class="btn ghost" data-act="home">Volver al menú</button>`}`;
@@ -560,7 +612,7 @@ function famHTML(){
  return top('100 Jóvenes Dijeron')+board(F.control===null?-1:(F.phase==='steal'?oth:F.control))+`<section class="stage">
   <p class="note" style="text-align:center">Ronda ${F.round+1} de 3${mult()>1?' · vale doble':''}</p>${famBoard(true)}${ctl}${host}</section>`;
 }
-function fWin(i){const F=S.F;F.phase='end';F.winner=i;addPts(i,F.pot*mult(),`¡${S.G.teams[i].name} se lleva ${F.pot*mult()}!`);fx('win');render()}
+function fWin(i){timerStop();const F=S.F;F.phase='end';F.winner=i;addPts(i,F.pot*mult(),`¡${S.G.teams[i].name} se lleva ${F.pot*mult()}!`);fx('win');render()}
 
 /* --- Pasapalabra --- */
 function pNew(){const P=S.P;P.ri=draw('rosco',idxs(ROSCOS.length));P.st=ROSCOS[P.ri].map(()=>'.');P.idx=0;P.phase='ready';pAns=false}
@@ -578,7 +630,7 @@ function roscoHTML(){
  const P=S.P,R=ROSCOS[P.ri];let body='';
  if(P.phase==='ready')body=`${turnHTML(P.team,'Turno de')}${roscoRing()}
   <p class="hint">Todo el equipo contesta. Cada letra tiene una pista. Si aciertan es verde, si fallan es rojo, y con «Pasapalabra» la letra vuelve al final.</p>
-  <div class="seg" role="group" aria-label="Tiempo">${[90,120,150].map(v=>`<button data-act="pdur" data-v="${v}" aria-pressed="${P.dur===v}">${v===120?'2 min':v+' s'}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="Tiempo">${[30,60,90,120].map(v=>`<button data-act="pdur" data-v="${v}" aria-pressed="${P.dur===v}">${v===60?'1 min':v===120?'2 min':v+' s'}</button>`).join('')}</div>
   <button class="btn huge y" data-act="pgo">¡Empezar!</button>`;
  if(P.phase==='play'){const x=R[P.idx];body=`${roscoRing()}
   <div class="clue"><small>Empieza con ${x[0]}</small><p>${esc(x[1])}</p></div>
@@ -596,7 +648,8 @@ function pEnd(){timerStop();S.P.phase='done';addPts(S.P.team,pOk());if(pOk()>=15
 /* ================= VISTA DE PANTALLA (iPad) ================= */
 function screenHTML(){
  const v=S.view;let body='';const g=GAMES.find(x=>x.id===v);
- const head=`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='peer'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='peer'?`<p class="note" id="connst">${connText()}</p>`:'');
+ const unlock=snd&&!audioOn()?`<button class="btn big y" data-act="unlock" style="margin-bottom:10px">🔊 Toca aquí para activar el sonido de la pantalla</button>`:'';
+ const head=unlock+`<div class="scrtop"><div class="gname">${g?esc(g.name):'El Gran Show'}</div><button class="sm" data-act="role" data-v="control">Salir de modo pantalla</button></div>`+(mode==='peer'&&!connected?`<form class="conn" data-form="join"><p id="connst">${connText()}</p><input id="pcode" class="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Código" value="${esc(joinCode)}" aria-label="Código de sala"><button class="sm" data-act="pjoin" type="submit">Conectar</button></form>`:mode==='peer'?`<p class="note" id="connst">${connText()}</p>`:'');
  if(v==='home'){
   const pick=S.home.pick;
   body=`<header class="sign"><div class="in"><h1>El Gran Show</h1><p>Cuatro juegos, dos equipos y un solo ganador.</p></div></header>${board()}
@@ -622,8 +675,8 @@ function screenHTML(){
  }
  if(v==='fam'&&S.F&&FAM[S.F.qi]){const F=S.F,oth=F.control===null?null:1-F.control;let ban='';
   if(F.phase==='face')ban=`<p class="wait" style="margin:0">¡Cara a cara! Golpeen la mesa</p>`;
-  if(F.phase==='play')ban=`${turnHTML(F.control,'Juega')}${strikesHTML()}`;
-  if(F.phase==='steal')ban=`${turnHTML(oth,'¡Puede robar!')}${strikesHTML()}`;
+  if(F.phase==='play')ban=`<div class="cols">${turnHTML(F.control,famWho())}${famRing()}</div>${strikesHTML()}`;
+  if(F.phase==='steal')ban=`<div class="cols">${turnHTML(oth,'¡Puede robar!')}${famRing()}</div>${strikesHTML()}`;
   if(F.phase==='end')ban=`<div class="result"><small>Ronda ${F.round+1}</small><strong>${esc(S.G.teams[F.winner].name)} +${num(F.pot)*mult()}</strong></div>`;
   return head+board(F.control===null?-1:(F.phase==='steal'?oth:F.control))+`<section class="stage"><p class="note" style="text-align:center">Ronda ${F.round+1} de 3${mult()>1?' · vale doble':''}</p>${famBoard(false)}${ban}</section>`;
  }
@@ -638,6 +691,7 @@ function screenHTML(){
 
 /* ================= RENDER ================= */
 function paint(){
+ syncMusic();
  document.body.classList.toggle('scr',role==='screen');
  if(role==='screen')app.innerHTML=screenHTML();
  else app.innerHTML=S.view==='home'?homeHTML():S.view==='basta'?bastaHTML():S.view==='char'?charHTML():S.view==='fam'?famHTML():roscoHTML();
@@ -652,18 +706,23 @@ function render(){const y=scrollY;try{paint()}catch(e){app.innerHTML=`<p class="
 document.addEventListener('submit',e=>{e.preventDefault()});
 document.addEventListener('input',e=>{const i=e.target.dataset&&e.target.dataset.name;if(i!==undefined){S.G.teams[+i].name=e.target.value.slice(0,22)||('Equipo '+(+i+1));saveG();emitState()}});
 document.addEventListener('click',e=>{
+ keepAwake();const wasOn=audioOn();ac();if(!wasOn)setTimeout(()=>{if(audioOn()){syncMusic();if(role==='screen')render()}},150);
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
  const a=b.dataset.act,d=b.dataset;ac();
  if(a==='role'){role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='peer')peerReset();render();scrollTo(0,0);return}
- if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd)tensionStop();render();return}
+ if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd){tensionStop();musicStop()}render();return}
+ if(a==='unlock'){render();return}
+ if(a==='copylink'){try{navigator.clipboard.writeText(screenLink()).then(()=>toast('Link copiado'),()=>toast(screenLink()))}catch(e){toast(screenLink())}return}
+ if(a==='newcode'){pcode=newCode();ls.set('gs-code',pcode);peerReset();updConn();toast('Nuevo código: '+pcode);return}
  if(a==='pjoin'){const i=$('pcode');joinCode=((i&&i.value)||'').replace(/\D/g,'').slice(0,4);ls.set('gs-join',joinCode);perr='';peerReset();render();return}
  if(role==='screen'||spinning)return;
  switch(a){
   case 'home':timerStop();S.view='home';render();scrollTo(0,0);break;
   case 'go':S.view=d.g;
-   if(S.view==='basta')S.B.phase='ready';if(S.view==='char')S.C.phase='pick';if(S.view==='fam')fNew();if(S.view==='rosco')pNew();
+   if(S.view==='basta')S.B.phase='ready';if(S.view==='char')S.C.phase='pick';if(S.view==='fam'){fNew();fx('intro')}if(S.view==='rosco')pNew();
    render();scrollTo(0,0);break;
   case 'spingame':S.home.pick=null;spin('game',GAMES.map(g=>g.short),i=>{S.home.pick=i;fx('win');render()});break;
+  case 'music':S.music=!S.music;render();break;
   case 'edit':edit=!edit;render();break;
   case 'adj':{const i=+d.t;S.G.teams[i].score=Math.max(0,S.G.teams[i].score+(+d.d));saveG();render();break}
   case 'names':namesOpen=!namesOpen;render();break;
@@ -692,16 +751,19 @@ document.addEventListener('click',e=>{
    if(F.phase==='end'){render();break}
    F.pot+=FAM[F.qi].a[i][1];fx('ok');
    if(F.phase==='steal'){fWin(1-F.control);break}
-   if(F.phase==='play'&&F.rev.every(Boolean)){fWin(F.control);break}
+   if(F.phase==='play'){if(F.rev.every(Boolean)){fWin(F.control);break}timerStop();fNextPlayer();render();fTimer();break}
    render();break}
-  case 'fctl':S.F.control=+d.t;S.F.phase='play';if(S.F.rev.every(Boolean)){fWin(S.F.control);break}render();break;
-  case 'fskip':fRound();render();break;
-  case 'fx':S.F.strikes++;fx('bad');fx('x');if(S.F.strikes>=3)S.F.phase='steal';render();break;
-  case 'fsteal0':fx('bad');fx('x');fWin(S.F.control);break;
+  case 'fctl':S.F.control=+d.t;S.F.phase='play';S.F.pn=1;if(S.F.rev.every(Boolean)){fWin(S.F.control);break}fx('go');render();fTimer();break;
+  case 'fskip':timerStop();fRound();render();break;
+  case 'fmode':S.fc.mode=d.v;render();break;
+  case 'fnp':S.fc.np=+d.v;render();break;
+  case 'fans':S.fc.ans=+d.v;render();break;
+  case 'fx':fStrike();break;
+  case 'fsteal0':timerStop();fx('bad');fx('x');fWin(S.F.control);break;
   case 'fall':S.F.rev=S.F.rev.map(()=>true);render();break;
   case 'fhost':hostShow=!hostShow;render();break;
-  case 'fnext':S.F.round++;fRound();render();scrollTo(0,0);break;
-  case 'fagain':fNew();render();scrollTo(0,0);break;
+  case 'fnext':timerStop();S.F.round++;fRound();fx('intro');render();scrollTo(0,0);break;
+  case 'fagain':timerStop();fNew();fx('intro');render();scrollTo(0,0);break;
   /* pasapalabra */
   case 'pdur':S.P.dur=+d.v;render();break;
   case 'pgo':S.P.phase='play';S.P.idx=0;fx('go');render();
