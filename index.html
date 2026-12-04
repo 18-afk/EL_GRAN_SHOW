@@ -134,7 +134,7 @@ h1,h2,strong,.letter,.ring b,.team b,.tile b{font-weight:900;letter-spacing:-.01
 .fb{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#071463;border-radius:18px;padding:10px;border:3px solid var(--y)}
 .tile{min-height:64px;border-radius:12px;border:0;display:flex;align-items:center;gap:10px;padding:8px 14px;background:linear-gradient(#2b56ff,#1537c9);box-shadow:inset 0 -4px 0 rgba(0,0,0,.25);text-align:left}
 .tile .num{display:grid;place-items:center;width:38px;height:38px;margin:auto;border-radius:50%;background:var(--deep);color:var(--y);font-weight:900;font-size:20px;border:2px solid var(--y)}
-.tile.on{background:var(--y);color:var(--dark);justify-content:space-between;animation:flip .4s ease}
+.tile.on{background:var(--y);color:var(--dark);justify-content:space-between}.tile.on.new{animation:flip .4s ease}
 .tile.on span{font-weight:700;line-height:1.15}
 .tile.on b{font-size:24px;background:var(--dark);color:var(--y);border-radius:8px;padding:2px 8px}
 @keyframes flip{from{transform:rotateX(90deg)}}
@@ -405,11 +405,22 @@ function netSend(t,data){
  else if(sconn&&sconn.open)try{sconn.send({t,d:data})}catch(e){}
 }
 function emitState(){if(role!=='control'||!mode)return;clearTimeout(emitT);emitT=setTimeout(()=>netSend('state',S),40)}
-function onFx(n){if(SFX[n])SFX[n]();if(n==='x')bigX();if(n==='win')confetti()}
+function onFx(n){if(n==='tick')return;if(SFX[n])SFX[n]();if(n==='x')bigX();if(n==='win')confetti()}
+let lastStateKey='',scrClock=null,shownLeft=-1;
+function clockDom(l){
+ const sec=num(S.clock.sec)||1;updRing(l,sec);
+ const pt=$('pt');if(pt){pt.textContent=l;pt.classList.toggle('warn',l<=10)}
+}
 function onState(d){
  lastRx=Date.now();
  if(!d||typeof d!=='object'||!d.G||!d.W||!d.clock)return;
- const prevRun=S.clock.run;S=d;
+ const prevRun=S.clock.run;
+ if(d.clock.run){const end=Date.now()+num(d.clock.left)*1000;if(!scrClock||!prevRun||scrClock.sec!==d.clock.sec||Math.abs(scrClock.end-end)>1200)scrClock={end,sec:d.clock.sec}}else scrClock=null;
+ const key=JSON.stringify(Object.assign({},d,{clock:{run:d.clock.run,sec:d.clock.sec}}));
+ const local=scrClock?Math.max(0,Math.ceil((scrClock.end-Date.now())/1000)):num(d.clock.left);
+ d.clock.left=local;
+ if(key===lastStateKey&&!spinning){S=d;if(local!==shownLeft){shownLeft=local;clockDom(local)}return}
+ lastStateKey=key;shownLeft=local;S=d;
  if(S.clock.run&&!prevRun&&snd)tensionStart();
  if(!S.clock.run)tensionStop();
  if(seenSeq===null){seenSeq=S.W.seq}
@@ -471,6 +482,7 @@ function peerReset(){
  }else if(await loadPeer()){mode='peer';peerReset()}
  else perr='Sin conexión a internet: cada dispositivo funciona por separado.';
  setInterval(()=>{if(role==='control')emitState()},2500);
+ setInterval(()=>{if(role!=='screen'||!scrClock)return;const l=Math.max(0,Math.ceil((scrClock.end-Date.now())/1000));if(l!==shownLeft){shownLeft=l;S.clock.left=l;if(l<=5&&l>0)SFX.tick();clockDom(l)}},120);
  setInterval(()=>{
   if(role!=='screen'||!mode)return;
   const stale=Date.now()-lastRx;
@@ -555,7 +567,13 @@ function charHTML(){
  if(C.phase==='pick')body=`${turnHTML(C.team,'Turno de')}
   <p class="hint">Uno se pone el celular en la frente sin ver la pantalla. Su equipo le grita pistas sin decir la palabra. Abajo hay dos botones grandes: ✔ si adivinan y ✕ para pasar a la siguiente palabra.</p>
   <div class="seg" role="group" aria-label="Tiempo">${[45,60,90].map(v=>`<button data-act="cdur" data-v="${v}" aria-pressed="${C.dur===v}">${v} s</button>`).join('')}</div>
+  <button class="btn huge y" data-act="cspin">🎲 Girar categoría</button>
+  <p class="note">O elige tú la categoría:</p>
   <div class="cats">${Object.keys(CH).map(k=>`<button data-act="ccat" data-c="${esc(k)}">${esc(k)}</button>`).join('')}</div>`;
+ if(C.phase==='spin')body=`${turnHTML(C.team,'Juega')}${wheelHTML()}`;
+ if(C.phase==='ready')body=`${turnHTML(C.team,'Juega')}<div class="pick"><small>Les tocó</small><strong>${esc(C.cat)}</strong></div>
+  <p class="hint">Pásenle el celular al que va a adivinar. Al tocar «¡Empezar!» hay una cuenta de 3 segundos.</p>
+  <button class="btn huge y" data-act="cgo">¡Empezar!</button><button class="btn ghost" data-act="cspin">Girar otra vez</button>`;
  if(C.phase==='done')body=`<div class="result"><small>${esc(C.cat)}</small><strong>${esc(S.G.teams[C.team].name)} suma ${C.hits.length}</strong></div>
   <ul class="wl">${C.hits.map(w=>`<li class="h">${esc(w)}</li>`).join('')}${C.pass.map(w=>`<li class="p">${esc(w)}</li>`).join('')}</ul>
   <button class="btn big y" data-act="cnext">Siguiente: ${esc(S.G.teams[1-C.team].name)}</button>`;
@@ -587,9 +605,10 @@ function fNextPlayer(){const F=S.F;if(S.fc.mode==='jugador')F.pn=F.pn%S.fc.np+1}
 function fStrike(){const F=S.F;timerStop();F.strikes++;fx('bad');fx('x');if(F.strikes>=3)F.phase='steal';else fNextPlayer();render();fTimer()}
 function fRound(){const F=S.F;Object.assign(F,{qi:draw('fam',idxs(FAM.length)),strikes:0,control:null,pot:0,phase:'face',winner:null,pn:1});F.rev=FAM[F.qi].a.map(()=>false);hostShow=false}
 const mult=()=>S.F&&S.F.round===2?2:1;
+let shownRev={qi:-1,r:[]};
 function famBoard(ctl){
- const F=S.F,Q=FAM[F.qi];if(!Q)return '';
- return `<p class="q">${esc(Q.q)}</p><div class="fb">${Q.a.map((x,i)=>F.rev[i]?`<div class="tile on"><span>${esc(x[0])}</span><b>${x[1]}</b></div>`:ctl?`<button class="tile" data-act="frev" data-i="${i}" aria-label="Revelar respuesta ${i+1}"><span class="num">${i+1}</span></button>`:`<div class="tile"><span class="num">${i+1}</span></div>`).join('')}</div>
+ const F=S.F,Q=FAM[F.qi];if(!Q)return '';const old=shownRev.qi===F.qi?shownRev.r:[];shownRev={qi:F.qi,r:F.rev.slice()};
+ return `<p class="q">${esc(Q.q)}</p><div class="fb">${Q.a.map((x,i)=>F.rev[i]?`<div class="tile on${old[i]?'':' new'}"><span>${esc(x[0])}</span><b>${x[1]}</b></div>`:ctl?`<button class="tile" data-act="frev" data-i="${i}" aria-label="Revelar respuesta ${i+1}"><span class="num">${i+1}</span></button>`:`<div class="tile"><span class="num">${i+1}</span></div>`).join('')}</div>
   <div class="pot"><span>En juego</span><b>${num(F.pot)}</b>${mult()>1?'<span>×2</span>':''}</div>`;
 }
 const famRing=()=>S.fc.ans&&(S.F.phase==='play'||S.F.phase==='steal')?`<div style="display:grid;place-items:center">${ringHTML(S.clock.run?num(S.clock.left):fAnsSec(),fAnsSec())}</div>`:'';
@@ -668,6 +687,8 @@ function screenHTML(){
  }
  if(v==='char'){const C=S.C;
   if(C.phase==='pick')body=`${turnHTML(C.team,'Turno de')}<p class="wait">Escogiendo categoría…</p>`;
+  if(C.phase==='spin')body=`${turnHTML(C.team,'Juega')}${wheelHTML()}`;
+  if(C.phase==='ready')body=`${turnHTML(C.team,'Juega')}<div class="pick"><small>Categoría</small><strong>${esc(C.cat)}</strong></div>`;
   if(C.phase==='count')body=`${turnHTML(C.team,'Juega')}<div class="pick"><strong style="font-size:120px">${num(C.n)}</strong></div>`;
   if(C.phase==='play')body=`${turnHTML(C.team,'Adivina')}<div class="playrow" style="justify-items:center">${ringHTML(num(S.clock.left),num(C.dur))}<div class="count"><small>${esc(C.cat)}</small><b>${C.hits.length}</b><small>adivinadas</small></div></div>`;
   if(C.phase==='done')body=`<div class="result"><small>${esc(C.cat)}</small><strong>${esc(S.G.teams[C.team].name)} suma ${C.hits.length}</strong></div><ul class="wl">${C.hits.map(w=>`<li class="h">${esc(w)}</li>`).join('')}${C.pass.map(w=>`<li class="p">${esc(w)}</li>`).join('')}</ul>`;
@@ -709,7 +730,7 @@ document.addEventListener('click',e=>{
  keepAwake();const wasOn=audioOn();ac();if(!wasOn)setTimeout(()=>{if(audioOn()){syncMusic();if(role==='screen')render()}},150);
  const b=e.target.closest('[data-act]');if(!b||b.disabled)return;
  const a=b.dataset.act,d=b.dataset;ac();
- if(a==='role'){role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='peer')peerReset();render();scrollTo(0,0);return}
+ if(a==='role'){lastStateKey='';role=d.v;ls.set('gs-role',role);timerStop();seenSeq=null;if(mode==='room'&&role==='screen')room.emit('hello',{}).catch(()=>{});if(mode==='peer')peerReset();render();scrollTo(0,0);return}
  if(a==='snd'){snd=!snd;ls.set('gs-snd',snd);if(!snd){tensionStop();musicStop()}render();return}
  if(a==='unlock'){render();return}
  if(a==='copylink'){try{navigator.clipboard.writeText(screenLink()).then(()=>toast('Link copiado'),()=>toast(screenLink()))}catch(e){toast(screenLink())}return}
@@ -743,6 +764,9 @@ document.addEventListener('click',e=>{
   /* charadas */
   case 'cdur':S.C.dur=+d.v;render();break;
   case 'ccat':S.C.cat=d.c;cStart();break;
+  case 'cspin':{const K=Object.keys(CH),SH={'Personajes bíblicos':'Personajes','Historias bíblicas':'Historias','Cosas de México':'México'};S.C.phase='spin';
+   spin('char',K.map(k=>SH[k]||k),i=>{S.C.cat=K[i];S.C.phase='ready';fx('go');render()});break}
+  case 'cgo':cStart();break;
   case 'chit':cMark(true);break;
   case 'cpass':cMark(false);break;
   case 'cnext':S.C.team=1-S.C.team;S.C.phase='pick';render();scrollTo(0,0);break;
